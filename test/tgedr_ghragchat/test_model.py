@@ -20,6 +20,7 @@ def reset_model_singleton() -> None:
 def model(monkeypatch: pytest.MonkeyPatch) -> tuple[model_module.Model, Mock, Mock]:
     """Create a model with a mocked OpenAI client."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-api-key")
+    monkeypatch.setenv("VECTOR_DB_URL", "test-vector-db")
     api = Mock()
     openai_constructor = Mock(return_value=api)
     monkeypatch.setattr(model_module, "OpenAI", openai_constructor)
@@ -42,6 +43,7 @@ def test_instance_returns_singleton_and_initializes_once(model: tuple[model_modu
 def test_init_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """Raise a clear error when the OpenRouter key is missing."""
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("VECTOR_DB_URL", "test-vector-db")
 
     with pytest.raises(ValueError, match="OPENROUTER_API_KEY environment variable is not set"):
         model_module.Model()
@@ -138,3 +140,38 @@ def test_audio_transcript_returns_text(model: tuple[model_module.Model, Mock, Mo
         response_format="text",
         language="fr",
     )
+
+
+
+def test_text_chat_parses_structured_response(model: tuple[model_module.Model, Mock, Mock]) -> None:
+    """Use the parse endpoint and return its parsed response when a format is supplied."""
+    instance, api, _ = model
+    parsed = {"answer": "structured"}
+    api.chat.completions.parse.return_value.choices = [Mock(message=Mock(parsed=parsed))]
+    messages = [{"role": "user", "content": "Return structured data"}]
+    response_format = Mock()
+
+    result = instance.text_chat(messages, response_format=response_format)
+
+    assert result == parsed
+    api.chat.completions.parse.assert_called_once_with(
+        model="auto",
+        messages=messages,
+        reasoning_effort="medium",
+        tools=[],
+        response_format=response_format,
+    )
+    api.chat.completions.create.assert_not_called()
+
+
+def test_create_embeddings_returns_embedding_vectors(model: tuple[model_module.Model, Mock, Mock]) -> None:
+    """Return each vector from the embedding endpoint."""
+    instance, api, _ = model
+    vectors = [[0.1, 0.2], [0.3, 0.4]]
+    api.embeddings.create.return_value.data = [Mock(embedding=vector) for vector in vectors]
+    texts = ["first", "second"]
+
+    result = instance.create_embeddings(texts)
+
+    assert result == vectors
+    api.embeddings.create.assert_called_once_with(model="text-embedding-3-small", input=texts)

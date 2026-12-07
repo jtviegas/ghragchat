@@ -39,3 +39,19 @@ def test_load_uses_requested_suffix(monkeypatch) -> None:
 
     source.list.assert_called_once_with(context={"source": "input", "suffix": ".pdf"})
     source.get.assert_called_once_with({"files": source.list.return_value, "target": "output"})
+
+
+
+def test_source_uses_default_implementation_and_caches_instance(monkeypatch) -> None:
+    """Use the built-in source when none is configured and cache the loaded instance."""
+    source_instance = Mock()
+    monkeypatch.setattr(doc_loader, "Settings", lambda: SimpleNamespace(source_impl=None))
+    load_source = Mock(return_value=lambda: source_instance)
+    monkeypatch.setattr(doc_loader.UtilsReflection, "load_subclass_from_module", load_source)
+    loader = doc_loader.DocLoader()
+
+    assert loader._source() is source_instance
+    assert loader._source() is source_instance
+    load_source.assert_called_once_with(
+        "tgedr_dataops.source.local_fs_file_source", "LocalFsFileSource", doc_loader.Source,
+    )

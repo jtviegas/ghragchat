@@ -1,15 +1,15 @@
 """Model module for interacting with various AI models via OpenRouter API."""
 
-import os
 from typing import Any, ClassVar
 from enum import Enum
 import base64
-
 from tgedr_pycommons.utils.singleton import SingletonMeta
 
 from openai import OpenAI, Stream
 from openai.types.audio.transcription import Transcription
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
+
+from tgedr_ghragchat.settings import Settings
 
 
 class ReasoningEffort(Enum):
@@ -56,6 +56,7 @@ class Model(metaclass=SingletonMeta):
         "image": "x-ai/grok-imagine-image-2.0",
         "voice": "mistralai/voxtral-mini-tts-2603",
         "audio": "openai/gpt-4o-mini-transcribe",
+        "embedding": "text-embedding-3-small",
     }
 
     @classmethod
@@ -67,7 +68,8 @@ class Model(metaclass=SingletonMeta):
 
     def __init__(self) -> None:
         """Initialize the model with an OpenRouter API key."""
-        api_key = os.getenv("OPENROUTER_API_KEY")  # pyright: ignore[reportAttributeAccessIssue]
+        self._settings = Settings()
+        api_key = self._settings.openrouter_api_key  # pyright: ignore[reportAttributeAccessIssue]
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY environment variable is not set.")  # noqa: EM101, TRY003
         self._api = OpenAI(base_url=Model.__api_url, api_key=api_key)
@@ -78,6 +80,7 @@ class Model(metaclass=SingletonMeta):
         reasoning_effort: ReasoningEffort = ReasoningEffort.MEDIUM,
         stream: bool = False,  # noqa: FBT001, FBT002
         tools: list[dict[str, Any]] | None = None,
+        response_format: Any | None = None,  # noqa: ANN401
     ) -> ChatCompletion | Stream[ChatCompletionChunk]:
         """Send a chat completion request to the model.
 
@@ -91,6 +94,8 @@ class Model(metaclass=SingletonMeta):
             Whether to stream the response, is False by default.
         tools : list[dict[str, Any]] | Omit, optional
             Tools available to the model, omitted by default.
+        response_format : Any | None, optional
+            The response format for the model, omitted by default.
 
         Returns
         -------
@@ -99,14 +104,27 @@ class Model(metaclass=SingletonMeta):
         """
         if tools is None:
             tools = []
-        response = self._api.chat.completions.create(
-            model=self.__models["text"],
-            messages=messages,
-            reasoning_effort=reasoning_effort.value,
-            stream=stream,
-            tools=tools,
-        )
-        return response.choices[0].message.content
+
+        if response_format is None:
+            response = self._api.chat.completions.create(
+                model=self.__models["text"],
+                messages=messages,
+                reasoning_effort=reasoning_effort.value,
+                stream=stream,
+                tools=tools,
+            )
+            result = response.choices[0].message.content
+        else:
+            response = self._api.chat.completions.parse(
+                model=self.__models["text"],
+                messages=messages,
+                reasoning_effort=reasoning_effort.value,
+                tools=tools,
+                response_format=response_format,
+            )
+            result = response.choices[0].message.parsed
+
+        return result
 
     def image_generate(
         self,
@@ -211,3 +229,20 @@ class Model(metaclass=SingletonMeta):
             language=language,
         )
         return response.text
+
+    def create_embeddings(self, texts: list[str]) -> list[list[float]]:
+        """Create embeddings for a list of texts.
+
+        Parameters
+        ----------
+        texts : list[str]
+            The texts to create embeddings for.
+
+        Returns
+        -------
+        list[list[float]]
+            The embeddings for each text.
+        """
+        response = self._api.embeddings.create(model=self.__models["embedding"], input=texts).data
+        vectors = [e.embedding for e in response]
+        return vectors
