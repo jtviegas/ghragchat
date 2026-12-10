@@ -1,32 +1,29 @@
-"""Document loading utilities.
-
-This module provides:
-- DocLoader: loads documents from a configurable source into a destination path.
-"""
+"""Document loaders for the ghragchat application."""
 
 import logging
 
 from tgedr_dataops_abs.source import Source
-from tgedr_ghragchat.settings import Settings
+from tgedr_ghragchat.loader.abstract import Loader
 from tgedr_pycommons.utils.reflection import UtilsReflection
+
 
 logger = logging.getLogger(__name__)
 
 
-class DocLoader:
+class ImplDocFile(Loader):
     """Loads documents from a configurable source into a destination path."""
 
     __DEFAULT_SOURCE_IMPLEMENTATION = "tgedr_dataops.source.local_fs_file_source.LocalFsFileSource"
 
-    def __init__(self) -> None:
+    def __init__(self, impl: str | None = None) -> None:
         """Initialize the loader with no source and default settings."""
         self.__source = None
-        self.__settings = Settings()
+        self.__impl = impl
 
     def _source(self) -> Source:
         logger.info("[_source|in]")
         if self.__source is None:
-            source_impl = self.__settings.source_impl or self.__DEFAULT_SOURCE_IMPLEMENTATION
+            source_impl = self.__impl or self.__DEFAULT_SOURCE_IMPLEMENTATION
             elements = source_impl.rsplit(".", 1)
             module_name = elements[0]
             class_name = elements[1]

@@ -54,4 +54,4 @@ jobs:
           echo "invalid semver tag"
         fi
       env:
-        PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}

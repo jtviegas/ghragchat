@@ -1,55 +1,24 @@
 """Model module for interacting with various AI models via OpenRouter API."""
 
 from typing import Any, ClassVar
-from enum import Enum
 import base64
-from tgedr_pycommons.utils.singleton import SingletonMeta
-
+import os
+import logging
 from openai import OpenAI, Stream
 from openai.types.audio.transcription import Transcription
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
-from tgedr_ghragchat.settings import Settings
+from tgedr_ghragchat.model.abstract import AbstractModel
+from tgedr_ghragchat.model.abstract import ReasoningEffort, ImageResolution, AspectRatio
 
 
-class ReasoningEffort(Enum):
-    """Reasoning effort levels supported by the model."""
-
-    NONE = "none"
-    MINIMAL = "minimal"
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-    XHIGH = "xhigh"
-    MAX = "max"
+logger = logging.getLogger(__name__)
 
 
-class ImageResolution(Enum):
-    """Image resolution levels supported by the model."""
-
-    ONE_K = "1K"
-    TWO_K = "2K"
-
-
-class AspectRatio(Enum):
-    """Aspect ratio levels supported by the model."""
-
-    ONE_ONE = "1:1"
-    SIXTEEN_NINE = "16:9"
-    NINE_SIXTEEN = "9:16"
-    FOUR_THREE = "4:3"
-    THREE_FOUR = "3:4"
-    THREE_TWO = "3:2"
-    TWO_THREE = "2:3"
-    AUTO = "auto"
-
-
-class Model(metaclass=SingletonMeta):
+class ImplOpenRouter(AbstractModel):
     """Singleton model manager for interacting with various AI models via OpenRouter API."""
 
     __api_url: ClassVar[str] = "https://openrouter.ai/api/v1"
-    __instance: ClassVar["Model"] = None
-    __provider: ClassVar[str] = "openrouter"
 
     __models: ClassVar[dict[str, dict[str, str]]] = {
         "text": "auto",
@@ -59,20 +28,12 @@ class Model(metaclass=SingletonMeta):
         "embedding": "text-embedding-3-small",
     }
 
-    @classmethod
-    def instance(cls) -> "Model":
-        """Get the singleton instance of the model."""
-        if cls.__instance is None:
-            cls.__instance = cls()
-        return cls.__instance
-
     def __init__(self) -> None:
         """Initialize the model with an OpenRouter API key."""
-        self._settings = Settings()
-        api_key = self._settings.openrouter_api_key  # pyright: ignore[reportAttributeAccessIssue]
+        api_key = os.getenv("OPENROUTER_API_KEY")
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY environment variable is not set.")  # noqa: EM101, TRY003
-        self._api = OpenAI(base_url=Model.__api_url, api_key=api_key)
+        self._api = OpenAI(base_url=ImplOpenRouter.__api_url, api_key=api_key)
 
     def text_chat(
         self,
@@ -102,6 +63,7 @@ class Model(metaclass=SingletonMeta):
         ChatCompletion | Stream[ChatCompletionChunk]
             The chat completion response, or a stream of chunks if streaming.
         """
+        logger.info(f"[text_chat|in] Sending chat request with {len(messages)} messages")
         if tools is None:
             tools = []
 
@@ -113,7 +75,7 @@ class Model(metaclass=SingletonMeta):
                 stream=stream,
                 tools=tools,
             )
-            result = response.choices[0].message.content
+            result = response if stream else response.choices[0].message.content
         else:
             response = self._api.chat.completions.parse(
                 model=self.__models["text"],
@@ -124,6 +86,9 @@ class Model(metaclass=SingletonMeta):
             )
             result = response.choices[0].message.parsed
 
+        logger.info(
+            f"[text_chat|out] Received response with {len(result) if hasattr(result, '__len__') else 'unknown'} length"
+        )
         return result
 
     def image_generate(
@@ -162,6 +127,7 @@ class Model(metaclass=SingletonMeta):
         bytes
             The generated image data as bytes.
         """
+        logger.info(f"[image_generate|in] Generating image with prompt: {prompt}")
         response = self._api.images.generate(
             model=self.__models["image"],
             prompt=prompt,
@@ -171,6 +137,9 @@ class Model(metaclass=SingletonMeta):
         image_base64 = response.data[0].b64_json
         image_data = base64.b64decode(image_base64)
 
+        logger.info(
+            f"[image_generate|out] Generated image with {len(image_data) if hasattr(image_data, '__len__') else 'unknown'} length"
+        )
         return image_data
 
     def audio_generate(
@@ -195,8 +164,14 @@ class Model(metaclass=SingletonMeta):
         Any
             The generated audio speech response.
         """
+        logger.info(
+            f"[audio_generate|in] Generating audio with text_input: {text_input}, voice: {voice}, output_format: {output_format}"
+        )
         response = self._api.audio.speech.create(
             model=self.__models["voice"], voice=voice, input=text_input, response_format=output_format
+        )
+        logger.info(
+            f"[audio_generate|out] Generated audio with {len(response.content) if hasattr(response.content, '__len__') else 'unknown'} length"
         )
         return response.content
 
@@ -222,11 +197,17 @@ class Model(metaclass=SingletonMeta):
         Transcription
             The transcription response.
         """
+        logger.info(
+            f"[audio_transcript|in] Transcribing audio with audio_file: {audio_file}, output_format: {output_format}, language: {language}"
+        )
         response = self._api.audio.transcriptions.create(
             model=self.__models["audio"],
             file=audio_file,
             response_format=output_format,
             language=language,
+        )
+        logger.info(
+            f"[audio_transcript|out] Transcribed audio with {len(response.text) if hasattr(response.text, '__len__') else 'unknown'} length"
         )
         return response.text
 
@@ -243,6 +224,8 @@ class Model(metaclass=SingletonMeta):
         list[list[float]]
             The embeddings for each text.
         """
+        logger.info(f"[create_embeddings|in] Creating embeddings for {len(texts)} texts")
         response = self._api.embeddings.create(model=self.__models["embedding"], input=texts).data
         vectors = [e.embedding for e in response]
+        logger.info(f"[create_embeddings|out] Created embeddings for {len(vectors)} texts")
         return vectors
