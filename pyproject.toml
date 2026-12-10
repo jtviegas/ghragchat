@@ -1,6 +1,6 @@
 [project]
 name = "tgedr-ghragchat"
-version = "0.0.1"
+version = "0.0.2"
 description = "this is a template for a python package"
 authors = [
     {name = "developer",email = "developer@email.com"}
