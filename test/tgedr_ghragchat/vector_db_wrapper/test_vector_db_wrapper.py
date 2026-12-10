@@ -137,10 +137,9 @@ def test_vector_wrapper_get_converts_all_collection_documents(vector_setup: tupl
     """Retrieve all stored documents as Result values."""
     client, _, _, _ = vector_setup
     collection = Mock()
-    collection.count.return_value = 2
-    collection.query.return_value = {
-        "documents": [["first", "second"]],
-        "metadatas": [[{"id": 1}, {"id": 2}]],
+    collection.get.return_value = {
+        "documents": ["first", "second"],
+        "metadatas": [{"id": 1}, {"id": 2}],
     }
     client.get_collection.return_value = collection
     wrapper = impl_default_module.ImplDefault({"vectordbwrapper_storage_url": "db"})
@@ -148,7 +147,7 @@ def test_vector_wrapper_get_converts_all_collection_documents(vector_setup: tupl
     results = wrapper.get("knowledge")
 
     client.get_collection.assert_called_once_with(name="knowledge")
-    collection.query.assert_called_once_with(query_embeddings=[], n_results=2)
+    collection.get.assert_called_once_with()
     assert results == [
         Result(page_content="first", metadata={"id": 1}),
         Result(page_content="second", metadata={"id": 2}),

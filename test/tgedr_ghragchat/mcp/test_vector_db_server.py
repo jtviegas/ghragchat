@@ -35,6 +35,21 @@ def test_bootstrap_registers_bound_tool_methods(monkeypatch: pytest.MonkeyPatch)
     assert mcp.add_tool.call_args_list[0].args[0].__name__ == "add"
     assert mcp.add_tool.call_args_list[1].args[0].__self__ is server
     assert mcp.add_tool.call_args_list[1].args[0].__name__ == "query"
+    mcp.resource.assert_called_once_with(
+        "all://{collection}",
+        name="all",
+        title="Retrieve all documents from a collection",
+        description="Retrieve all documents from a collection",
+    )
+    assert mcp.resource.return_value.call_args.args[0].__self__ is server
+    assert mcp.resource.return_value.call_args.args[0].__name__ == "all"
+    mcp.prompt.assert_called_once_with(
+        name="with_argument",
+        title="With Argument",
+        description="Prompt about documents related to a specific argument provided",
+    )
+    assert mcp.prompt.return_value.call_args.args[0].__self__ is server
+    assert mcp.prompt.return_value.call_args.args[0].__name__ == "prompt_with_argument"
 
 
 def test_add_delegates_chunks_to_vector_db(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -57,6 +72,25 @@ def test_query_returns_vector_db_results(monkeypatch: pytest.MonkeyPatch) -> Non
 
     wrapper.query.assert_called_once_with("docs", "question")
     assert actual is results
+
+
+def test_all_returns_documents_from_vector_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Forward collection retrieval and return its documents."""
+    server, wrapper = _make_server(monkeypatch)
+    results = [Mock(spec=Result)]
+    wrapper.get.return_value = results
+
+    actual = server.all("docs")
+
+    wrapper.get.assert_called_once_with("docs")
+    assert actual is results
+
+
+def test_prompt_with_argument_formats_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Return a prompt that names the supplied argument."""
+    server, _ = _make_server(monkeypatch)
+
+    assert server.prompt_with_argument("gh_repo_readme") == "please list documents with some relationship with:\n\ngh_repo_readme"
 
 
 def test_main_runs_server(monkeypatch: pytest.MonkeyPatch) -> None:

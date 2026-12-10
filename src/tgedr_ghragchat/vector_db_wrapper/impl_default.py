@@ -84,10 +84,10 @@ class ImplDefault(VectorDbWrapper):
         """
         logger.info(f"[get|in] ({collection})")
         coll = self._client.get_collection(name=collection)
-        results = coll.query(query_embeddings=[], n_results=coll.count())
+        results = coll.get()
         chunks = [
-            Result(page_content=result[0], metadata=result[1])
-            for result in zip(results["documents"][0], results["metadatas"][0], strict=True)
+            Result(page_content=document, metadata=metadata)
+            for document, metadata in zip(results["documents"], results["metadatas"], strict=True)
         ]
         logger.info(f"[get] ({collection}) Retrieved {len(chunks)} documents")
         logger.info("[get|out]")
