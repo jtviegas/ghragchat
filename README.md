@@ -96,6 +96,67 @@ uv run python -m tgedr_ghragchat.mcp.vector_db_server
 
 It uses streamable HTTP on port `8000` by default. Configure `VECTORDBSERVER_NAME`, `VECTORDBSERVER_VECTOR_DB_WRAPPER_IMPL`, and `VECTORDBSERVER_PORT` to customize the server name, vector wrapper implementation, and port. Its client endpoint is typically `http://localhost:8000/mcp`.
 
+### Test the MCP server
+
+`VectorDbServer` is an application wrapper, not an MCP server itself. It owns an `MCPServer` instance in `_mcp`, and that is the object the MCP `Client` accepts for an in-process connection. Passing the wrapper directly fails with:
+
+```text
+TypeError: 'VectorDbServer' object does not support the asynchronous context manager protocol
+```
+
+Connect the client to `server._mcp` instead. No HTTP server, port, or network call is involved, so tests are fast and isolated:
+
+```python
+import pytest
+from mcp import Client
+
+from tgedr_ghragchat.mcp.vector_db_server import VectorDbServer
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+async def client():
+    server = VectorDbServer()
+    async with Client(server._mcp, raise_exceptions=True) as c:
+        yield c
+
+
+@pytest.mark.anyio
+async def test_add_then_read_resource(client: Client) -> None:
+    chunk = {
+        "headline": "Heading",
+        "summary": "Summary",
+        "original_text": "Original text",
+        "type": "guide",
+        "source": "guide/example.md",
+    }
+
+    await client.call_tool("add", {"collection": "docs", "chunks": [chunk]})
+    resource = await client.read_resource("all://docs")
+
+    assert "Heading" in resource.contents[0].text
+```
+
+Points to keep in mind:
+
+- **Use the real tool schema.** `add` takes `collection` and `chunks`, and returns `None`; `query` takes `collection` and `msg`. Arguments from unrelated examples (such as `{"a": 1, "b": 2}`) fail validation.
+- **Replace the vector store.** The default wrapper writes to a temporary ChromaDB directory and calls the embedding model. For unit tests, inject a fake implementation through the `vectordbserver_vector_db_wrapper_impl` config key:
+
+  ```python
+  server = VectorDbServer(
+      {"vectordbserver_vector_db_wrapper_impl": "tests.fake_vector_db.FakeVectorDb"}
+  )
+  ```
+
+  The class must subclass `VectorDbWrapper` and implement `add`, `delete`, `get`, and `query`.
+- **Resources and prompts are callable too.** Use `await client.read_resource("all://<collection>")` for the `all` resource and `await client.get_prompt("with_argument", {"argument": "..."})` for the prompt.
+- **Discover what is registered** with `await client.list_tools()`, `await client.list_resources()`, `await client.list_resource_templates()`, and `await client.list_prompts()`.
+- **Test over HTTP only when transport matters.** Start the server with `uv run python -m tgedr_ghragchat.mcp.vector_db_server` and connect with `Client("http://localhost:8000/mcp")`.
+
 ### Call the model directly
 
 ```python

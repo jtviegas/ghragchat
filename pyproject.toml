@@ -34,6 +34,7 @@ dev = [
     "jupyter>=1.1.1",
     "ipywidgets>=8.1.8",
     "python-dotenv>=1.2.2",
+    "inline-snapshot>=0.37.1",
 ]
 
 # [project.scripts]
