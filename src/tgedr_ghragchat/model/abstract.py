@@ -3,10 +3,12 @@
 from abc import ABC, abstractmethod
 from enum import Enum
 import os
-from openai import Stream
+
 from typing import Any, ClassVar
+from mcp.server import MCPServer
 from openai.types.audio.transcription import Transcription
-from openai.types.chat import ChatCompletion, ChatCompletionChunk
+from openai.types.chat import ChatCompletion, ChatCompletionChunk, ParsedChatCompletion
+from openai import AsyncStream
 
 from tgedr_pycommons.utils.singleton import SingletonMeta
 from tgedr_pycommons.utils.reflection import UtilsReflection
@@ -48,14 +50,16 @@ class AbstractModel(ABC):
     """Model manager for interacting with various AI models."""
 
     @abstractmethod
-    def text_chat(
+    async def text_chat(
         self,
         messages: list[dict[str, Any]],
         reasoning_effort: ReasoningEffort = ReasoningEffort.MEDIUM,
         stream: bool = False,  # noqa: FBT001, FBT002
-        tools: list[dict[str, Any]] | None = None,
+        tools: list[MCPServer] | None = None,
         response_format: Any | None = None,  # noqa: ANN401
-    ) -> ChatCompletion | Stream[ChatCompletionChunk]:
+        *,
+        max_tool_rounds: int = 5,
+    ) -> ChatCompletion | AsyncStream[ChatCompletionChunk] | ParsedChatCompletion[Any]:
         """Send a chat completion request to the model.
 
         Parameters
@@ -66,20 +70,22 @@ class AbstractModel(ABC):
             The reasoning effort level, is MEDIUM by default.
         stream : bool, optional
             Whether to stream the response, is False by default.
-        tools : list[dict[str, Any]] | Omit, optional
+        tools : list[server.MCPServer] | None, optional
             Tools available to the model, omitted by default.
         response_format : Any | None, optional
             The response format for the model, omitted by default.
+        max_tool_rounds : int, keyword-only
+            Maximum number of MCP tool-call rounds before raising an error.
 
         Returns
         -------
-        ChatCompletion | Stream[ChatCompletionChunk]
-            The chat completion response, or a stream of chunks if streaming.
+        ChatCompletion | AsyncStream[ChatCompletionChunk] | ParsedChatCompletion[ResponseFormatT]
+            The chat completion response, or a stream of chunks if streaming, or a parsed completion if a response format is provided.
         """
         raise NotImplementedError
 
     @abstractmethod
-    def image_generate(
+    async def image_generate(
         self,
         prompt: str,
         aspect_ratio: AspectRatio = AspectRatio.AUTO,
@@ -88,17 +94,17 @@ class AbstractModel(ABC):
         """Generate an image from a text prompt.
 
         you can use the output image bytes in several ways:
-          Image.open(BytesIO(response))
+            Image.open(BytesIO(response))
 
         You can also save it to a file using:
-          output_path = Path("generated.png")
-          output_path.write_bytes(response)
+            output_path = Path("generated.png")
+            output_path.write_bytes(response)
         or:
-          with open(output_path, "wb") as f:
-              f.write(response)
+            with open(output_path, "wb") as f:
+                f.write(response)
 
         and then open the saved image using:
-          Image.open(output_path.resolve())
+            Image.open(output_path.resolve())
 
         Parameters
         ----------
@@ -118,12 +124,12 @@ class AbstractModel(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def audio_generate(
+    async def audio_generate(
         self,
         text_input: str,
         voice: str = "en_paul_neutral",
         output_format: str = "mp3",
-    ) -> Any:  # noqa: ANN401
+    ) -> bytes:
         """Generate audio speech from text.
 
         Parameters
@@ -137,13 +143,13 @@ class AbstractModel(ABC):
 
         Returns
         -------
-        Any
+        bytes
             The generated audio speech response.
         """
         raise NotImplementedError
 
     @abstractmethod
-    def audio_transcript(
+    async def audio_transcript(
         self,
         audio_file: "FileTypes",  # pyright: ignore[reportUndefinedVariable]  # noqa: F821
         output_format: str = "json",
@@ -168,7 +174,7 @@ class AbstractModel(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def create_embeddings(self, texts: list[str]) -> list[list[float]]:
+    async def create_embeddings(self, texts: list[str]) -> list[list[float]]:
         """Create embeddings for a list of texts.
 
         Parameters

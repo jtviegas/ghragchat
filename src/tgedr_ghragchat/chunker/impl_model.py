@@ -33,19 +33,21 @@ class ImplModel(Chunker):
         return {"role": "user", "content": self.make_prompt(document)}
 
     @retry(wait=wait)
-    def _process_document(self, document: Document) -> Chunk:
+    async def _process_document(self, document: Document) -> Chunk:
         logger.info(f"[_process_document|in] Processing document from {document.source}")
         message = self.make_message(document)
-        response = Model.instance().text_chat(messages=[message])
-        chunk: Chunk = Chunk(**(json.loads(response)), source=document.source, type=document.type)
+        response = await Model.instance().text_chat(messages=[message])
+        chunk: Chunk = Chunk(
+            **(json.loads(response.choices[0].message.content)), source=document.source, type=document.type
+        )
         logger.info(
             f"[_process_document|out] Processed document from {document.source} into chunk with headline: {chunk.headline}"
         )
         return chunk
 
-    def chunkify(self, documents: list[Document]) -> list[Chunk]:
+    async def chunkify(self, documents: list[Document]) -> list[Chunk]:
         """Chunk each document in the collection into a list of Chunk objects."""
         logger.info(f"[chunkify|in] Processing {len(documents)} documents")
-        chunks: list[Chunk] = [self._process_document(document) for document in documents]
+        chunks: list[Chunk] = [await self._process_document(document) for document in documents]
         logger.info(f"[chunkify|out] Processed {len(chunks)} chunks")
         return chunks

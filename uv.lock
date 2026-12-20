@@ -3228,7 +3228,7 @@ wheels = [
 
 [[package]]
 name = "tgedr-dataops"
-version = "1.6.1"
+version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -3242,9 +3242,9 @@ dependencies = [
     { name = "s3fs" },
     { name = "tgedr-dataops-abs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b3/73/ce0e75e0c9b04b373c8be3da3a20fc53672aab9cd00f95e422cd0914172b/tgedr_dataops-1.6.1.tar.gz", hash = "sha256:2466907b181b73241f483f69ba6618f1d00844300d297d3dcfce231c32f8c04b", size = 37862, upload-time = "2026-11-18T23:09:17.526Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ab/ec/23497bbf406761b59000add6654aa620f8ec56206aa899efd17984301c61/tgedr_dataops-1.7.0.tar.gz", hash = "sha256:2bfc56c2c232c4e01a2b5b34c10004bcff803ecaa145ad73ba13dfb9abd9e673", size = 39034, upload-time = "2026-12-14T15:43:55.574Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4c/94/908ad57643ad65762d9a9cdeb37e49985cfcc9659fd8a99612f4f73ebcf0/tgedr_dataops-1.6.1-py3-none-any.whl", hash = "sha256:7c656b903f86fa2d00c6d5950af87e05b02098f5029dc08bca3bf1ff85f9c5dd", size = 52309, upload-time = "2026-11-18T23:09:16.47Z" },
+    { url = "https://files.pythonhosted.org/packages/72/17/5364076b33cbbf7fb84c2d6802887adc214fdc76501a4104f0631c8e1972/tgedr_dataops-1.7.0-py3-none-any.whl", hash = "sha256:bb4756b677f4f0abe8bab5eeef8492737fef0015c8c7637ff28d6d0e62940ecf", size = 55328, upload-time = "2026-12-14T15:43:54.695Z" },
 ]
 
 [[package]]
@@ -3298,7 +3298,7 @@ requires-dist = [
     { name = "mcp", extras = ["cli", "rich"], specifier = ">=2.3.0" },
     { name = "openai", specifier = ">=3.66.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "tgedr-dataops", specifier = ">=1.6.1" },
+    { name = "tgedr-dataops", specifier = ">=1.7.0" },
     { name = "tgedr-observability", specifier = ">=0.0.10" },
     { name = "tgedr-pycommons", specifier = ">=2.0.0" },
 ]

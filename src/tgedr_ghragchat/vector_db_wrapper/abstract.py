@@ -8,6 +8,8 @@ from tgedr_ghragchat.document.chunk import Chunk, Result
 class VectorDbWrapper(ABC):
     """Interface for a persistent vector database wrapper."""
 
+    CONFIG_KEY_DEFAULT_COLLECTION = "default_collection"
+
     def __init__(self, config: dict[str, Any] | None = None) -> None:
         """Initialize the wrapper.
 
@@ -17,12 +19,12 @@ class VectorDbWrapper(ABC):
         self._config = config
 
     @abstractmethod
-    def add(self, collection: str, chunks: list[Chunk]) -> None:
+    async def add(self, chunks: list[Chunk], collection: str = "default") -> None:
         """Add chunks to a collection, creating it if it does not exist."""
         raise NotImplementedError
 
     @abstractmethod
-    def delete(self, collection: str) -> None:
+    async def delete(self, collection: str = "default") -> None:
         """Delete a collection from the vector database.
 
         Args:
@@ -31,7 +33,7 @@ class VectorDbWrapper(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def get(self, collection: str) -> list[Result]:
+    async def get(self, collection: str = "default") -> list[Result]:
         """Retrieve all documents from a collection.
 
         Args:
@@ -43,12 +45,12 @@ class VectorDbWrapper(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def query(self, collection: str, text: str) -> list[Result]:
+    async def query(self, text: str, collection: str = "default") -> list[Result]:
         """Query a collection for the most relevant chunks to the given text.
 
         Args:
-            collection: Name of the collection to query.
             text: Text to search for in the collection.
+            collection: Name of the collection to query.
 
         Returns:
             List of relevant results, reranked and limited to retrieval K.

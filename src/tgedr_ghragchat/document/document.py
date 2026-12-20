@@ -33,11 +33,10 @@ class Documents:
         logger.info(f"[load|in]{key}")
         documents = []
 
-        for folder in key.iterdir():
-            doc_type = folder.name
-            for file in folder.rglob("*.md"):
-                with file.open(encoding="utf-8") as f:
-                    documents.append(Document(type=doc_type, source=file.as_posix(), text=f.read()))
+        for file in key.rglob("*.md"):
+            with file.open(encoding="utf-8") as f:
+                doc_type = type(file).__name__
+                documents.append(Document(type=doc_type, source=file.as_posix(), text=f.read()))
 
         logger.info(f"[load|out] Loaded {len(documents)} documents")
         return Documents(documents=documents)

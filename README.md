@@ -11,7 +11,7 @@
 - **Chunking:** Convert documents to structured chunks containing a headline, summary, source, type, and original text.
 - **Vector search:** Persist chunks in ChromaDB, create embeddings, retrieve matches, and rerank results.
 - **Model operations:** Use OpenRouter for chat completions, structured responses, image generation, text-to-speech, audio transcription, and embeddings.
-- **MCP server:** Expose vector database `add` and `query` operations over streamable HTTP.
+- **MCP server:** Expose vector database `add` and `query` operations, an `all://` resource, and a `with_argument` prompt over streamable HTTP, seeded from a document store on startup.
 - **Extensible components:** Abstract interfaces allow alternative loaders, chunkers, rankers, model providers, vector stores, and MCP server implementations.
 
 ## Installation
@@ -74,34 +74,62 @@ The model-based chunker requires `OPENROUTER_API_KEY` and returns `Chunk` object
 ### Use the vector database
 
 ```python
+import asyncio
+
 from tgedr_ghragchat.vector_db_wrapper.impl_default import ImplDefault
 
-vector_db = ImplDefault()
-vector_db.add("knowledge", chunks)
-results = vector_db.query("knowledge", "How do I get started?")
 
-for result in results:
-    print(result.page_content, result.metadata)
+async def main() -> None:
+    vector_db = ImplDefault()
+    await vector_db.add(chunks, "knowledge")
+    results = await vector_db.query("How do I get started?", "knowledge")
+
+    for result in results:
+        print(result.page_content, result.metadata)
+
+
+asyncio.run(main())
 ```
 
 Use `get(collection)` to retrieve every item and `delete(collection)` to remove a collection. ChromaDB storage is temporary by default; configure `VECTORDBWRAPPER_STORAGE_URL` to retain the database between runs.
 
 ### Start the MCP server
 
-The default server provides `add(collection, chunks)` and `query(collection, msg)` tools using the configured vector database. Start it with:
+The MCP layer is split into three classes:
+
+| Class | Module | Responsibility |
+| --- | --- | --- |
+| `VectorDbMcpWrapper` | `tgedr_ghragchat.mcp.vector_db_mcp_wrapper` | Application entry point. Wires the vector database, the document store, and the MCP server together, then seeds the database from the store. |
+| `BaseVectorDbMcp` | `tgedr_ghragchat.mcp.base_vector_db_mcp` | Abstract base. Owns the `MCPServer` instance, resolves the port, and starts the server over streamable HTTP. |
+| `VectorDbMcp` | `tgedr_ghragchat.mcp.vector_db_mcp` | Default implementation. Registers the `add` and `query` tools, the `all://` resource, and the `with_argument` prompt. |
+
+Start the server with:
 
 ```bash
-uv run python -m tgedr_ghragchat.mcp.vector_db_server
+uv run python -m tgedr_ghragchat.mcp.vector_db_mcp_wrapper
 ```
 
-It uses streamable HTTP on port `8000` by default. Configure `VECTORDBSERVER_NAME`, `VECTORDBSERVER_VECTOR_DB_WRAPPER_IMPL`, and `VECTORDBSERVER_PORT` to customize the server name, vector wrapper implementation, and port. Its client endpoint is typically `http://localhost:8000/mcp`.
+On startup the wrapper downloads the configured store key (default `jtviegas/repo_readme`) from the Hugging Face file store, chunkifies the Markdown files with the model-based chunker, and adds the chunks to the vector database. Only then does it open the HTTP listener, so the port appears after seeding completes — allow a minute or so on a cold start.
+
+The server uses streamable HTTP on port `8000` by default, with the client endpoint at `http://localhost:8000/mcp`. The port is resolved from the `PORT` environment variable or the `port` config key.
+
+The wrapper resolves its collaborators from configuration, so each can be swapped without code changes:
+
+| Config key | Environment variable | Default |
+| --- | --- | --- |
+| `vectordbmcp_db_impl_class` | `VECTORDBMCP_DB_IMPL_CLASS` | `tgedr_ghragchat.vector_db_wrapper.impl_default.ImplDefault` |
+| `vectordbmcp_store_impl_class` | `VECTORDBMCP_STORE_IMPL_CLASS` | `tgedr_dataops.store.hf_file_store.HuggingFaceFileStore` |
+| `vectordbmcp_store_key` | `VECTORDBMCP_STORE_KEY` | `jtviegas/repo_readme` |
+| `vectordbmcp_mcp_impl_class` | `VECTORDBMCP_MCP_IMPL_CLASS` | `tgedr_ghragchat.mcp.vector_db_mcp.VectorDbMcp` |
+
+The MCP implementation itself accepts `name`, `port`, and `vector_db` config keys (environment variables `NAME`, `PORT`, and `VECTOR_DB`).
 
 ### Test the MCP server
 
-`VectorDbServer` is an application wrapper, not an MCP server itself. It owns an `MCPServer` instance in `_mcp`, and that is the object the MCP `Client` accepts for an in-process connection. Passing the wrapper directly fails with:
+`VectorDbMcp` is an application wrapper, not an MCP server itself. It owns an `MCPServer` instance in `_mcp`, and that is the object the MCP `Client` accepts for an in-process connection. Passing the wrapper directly fails with:
 
 ```text
-TypeError: 'VectorDbServer' object does not support the asynchronous context manager protocol
+TypeError: 'VectorDbMcp' object does not support the asynchronous context manager protocol
 ```
 
 Connect the client to `server._mcp` instead. No HTTP server, port, or network call is involved, so tests are fast and isolated:
@@ -110,7 +138,7 @@ Connect the client to `server._mcp` instead. No HTTP server, port, or network ca
 import pytest
 from mcp import Client
 
-from tgedr_ghragchat.mcp.vector_db_server import VectorDbServer
+from tgedr_ghragchat.mcp.vector_db_mcp import VectorDbMcp
 
 
 @pytest.fixture
@@ -120,7 +148,7 @@ def anyio_backend() -> str:
 
 @pytest.fixture
 async def client():
-    server = VectorDbServer()
+    server = VectorDbMcp({"name": "test-server", "vector_db": fake_vector_db})
     async with Client(server._mcp, raise_exceptions=True) as c:
         yield c
 
@@ -135,27 +163,25 @@ async def test_add_then_read_resource(client: Client) -> None:
         "source": "guide/example.md",
     }
 
-    await client.call_tool("add", {"collection": "docs", "chunks": [chunk]})
-    resource = await client.read_resource("all://docs")
+    await client.call_tool("add", {"chunks": [chunk]})
+    resource = await client.read_resource("all://")
 
     assert "Heading" in resource.contents[0].text
 ```
 
 Points to keep in mind:
 
-- **Use the real tool schema.** `add` takes `collection` and `chunks`, and returns `None`; `query` takes `collection` and `msg`. Arguments from unrelated examples (such as `{"a": 1, "b": 2}`) fail validation.
-- **Replace the vector store.** The default wrapper writes to a temporary ChromaDB directory and calls the embedding model. For unit tests, inject a fake implementation through the `vectordbserver_vector_db_wrapper_impl` config key:
+- **Use the real tool schema.** `add` takes `chunks` and returns `None`; `query` takes `msg`. Both operate on the default collection, so there is no `collection` argument. Arguments from unrelated examples (such as `{"a": 1, "b": 2}`) fail validation.
+- **Replace the vector store.** The default wrapper writes to a temporary ChromaDB directory and calls the embedding model. For unit tests, inject a fake implementation through the `vector_db` config key:
 
   ```python
-  server = VectorDbServer(
-      {"vectordbserver_vector_db_wrapper_impl": "tests.fake_vector_db.FakeVectorDb"}
-  )
+  server = VectorDbMcp({"name": "test-server", "vector_db": FakeVectorDb()})
   ```
 
   The class must subclass `VectorDbWrapper` and implement `add`, `delete`, `get`, and `query`.
-- **Resources and prompts are callable too.** Use `await client.read_resource("all://<collection>")` for the `all` resource and `await client.get_prompt("with_argument", {"argument": "..."})` for the prompt.
+- **Resources and prompts are callable too.** Use `await client.read_resource("all://")` for the `all` resource and `await client.get_prompt("with_argument", {"argument": "..."})` for the prompt.
 - **Discover what is registered** with `await client.list_tools()`, `await client.list_resources()`, `await client.list_resource_templates()`, and `await client.list_prompts()`.
-- **Test over HTTP only when transport matters.** Start the server with `uv run python -m tgedr_ghragchat.mcp.vector_db_server` and connect with `Client("http://localhost:8000/mcp")`.
+- **Test over HTTP only when transport matters.** Start the server with `uv run python -m tgedr_ghragchat.mcp.vector_db_mcp_wrapper` and connect with `Client("http://localhost:8000/mcp")`.
 
 ### Call the model directly
 

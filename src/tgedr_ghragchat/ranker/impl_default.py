@@ -8,7 +8,7 @@ from tgedr_ghragchat.ranker.abstract import RankOrder, Ranker
 class ImplDefault(Ranker):
     """Reranks document chunks by relevance to a question."""
 
-    def rerank(self, question: str, chunks: list[Result]) -> list[Result]:
+    async def rerank(self, question: str, chunks: list[Result]) -> list[Result]:
         """Rerank chunks based on relevance to the question.
 
         Args:
@@ -40,6 +40,6 @@ class ImplDefault(Ranker):
             {"role": "user", "content": user_prompt},
         ]
 
-        order = Model.instance().text_chat(messages=messages, response_format=RankOrder)
-
-        return [chunks[i - 1] for i in order.order]
+        response = await Model.instance().text_chat(messages=messages, response_format=RankOrder)
+        ranking = response.choices[0].message.parsed
+        return [chunks[i - 1] for i in ranking.order]

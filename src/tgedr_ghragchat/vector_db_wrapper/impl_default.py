@@ -1,5 +1,6 @@
 """Default vector database wrapper implementation backed by ChromaDB."""
 
+import asyncio
 from typing import Any
 from tempfile import TemporaryDirectory
 import logging
@@ -27,6 +28,9 @@ class ImplDefault(VectorDbWrapper):
     __DEFAULT_RETRIEVAL_K = 10
     __DEFAULT_RANKER_IMPL = "tgedr_ghragchat.ranker.impl_default.ImplDefault"
 
+    async def _run_sync(self, fn: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        return await asyncio.to_thread(fn, *args, **kwargs)
+
     def __init__(self, config: dict[str, Any] | None = None) -> None:
         """Initialize the vector database wrapper.
 
@@ -46,34 +50,52 @@ class ImplDefault(VectorDbWrapper):
         )
         self._ranker = UtilsReflection.load_class(ranker_impl, parent_check=Ranker)()
 
-    def delete(self, collection: str) -> None:
+    def _del_col(self, collection: str) -> None:
+        logger.info(f"[_del_col|in] ({collection})")
+        if collection in [c.name for c in self._client.list_collections()]:
+            self._client.delete_collection(name=collection)
+        logger.info(f"[_del_col|out] ({collection})")
+
+    async def delete(self, collection: str = "default") -> None:
         """Delete a collection from the persistent ChromaDB client.
 
         Args:
             collection: Name of the collection to delete.
         """
         logger.info(f"[delete|in] ({collection})")
-        if collection in [c.name for c in self._client.list_collections()]:
-            self._client.delete_collection(name=collection)
+        await self._run_sync(self._del_col, collection)
         logger.info("[delete|out]")
 
-    def add(self, collection: str, chunks: list[Chunk]) -> None:
+    async def add(self, chunks: list[Chunk], collection: str = "default") -> None:
         """Add chunks to a collection, creating it if it does not exist."""
         logger.info(f"[add|in] ({collection}, {len(chunks)})")
-        if collection not in [c.name for c in self._client.list_collections()]:
-            self._client.create_collection(name=collection)
-        coll = self._client.get_collection(name=collection)
+        if collection not in [c.name for c in await self._run_sync(self._client.list_collections)]:
+            await self._run_sync(self._client.create_collection, name=collection)
+        coll = await self._run_sync(self._client.get_collection, name=collection)
 
         chunk_results = [chunk.as_result() for chunk in chunks]
         texts = [chunk_result.page_content for chunk_result in chunk_results]
-        vectors = Model.instance().create_embeddings(texts)
+        vectors = await Model.instance().create_embeddings(texts)
         ids = [str(i) for i in range(len(chunks))]
         metas = [chunk_result.metadata for chunk_result in chunk_results]
-        coll.add(ids=ids, embeddings=vectors, documents=texts, metadatas=metas)
-        logger.info(f"[add] ({collection}) Vectorstore with {coll.count()} documents")
+        await self._run_sync(coll.add, ids=ids, embeddings=vectors, documents=texts, metadatas=metas)
+        logger.info(f"[add] ({collection}) Vectorstore with {await self._run_sync(coll.count)} documents")
         logger.info("[add|out]")
 
-    def get(self, collection: str) -> list[Result]:
+    def _get_col(self, collection: str) -> list[Result]:
+        logger.info(f"[_get_col|in] ({collection})")
+
+        coll = self._client.get_collection(name=collection)
+        results = coll.get()
+        chunks = [
+            Result(page_content=document, metadata=metadata)
+            for document, metadata in zip(results["documents"], results["metadatas"], strict=True)
+        ]
+        logger.info(f"[_get_col] ({collection}) Retrieved {len(chunks)} documents")
+        logger.info("[_get_col|out]")
+        return chunks
+
+    async def get(self, collection: str = "default") -> list[Result]:
         """Retrieve all documents from a collection.
 
         Args:
@@ -83,33 +105,27 @@ class ImplDefault(VectorDbWrapper):
             List of all results in the collection.
         """
         logger.info(f"[get|in] ({collection})")
-        coll = self._client.get_collection(name=collection)
-        results = coll.get()
-        chunks = [
-            Result(page_content=document, metadata=metadata)
-            for document, metadata in zip(results["documents"], results["metadatas"], strict=True)
-        ]
-        logger.info(f"[get] ({collection}) Retrieved {len(chunks)} documents")
+        chunks = await self._run_sync(self._get_col, collection)
         logger.info("[get|out]")
         return chunks
 
-    def query(self, collection: str, text: str) -> list[Result]:
+    async def query(self, text: str, collection: str = "default") -> list[Result]:
         """Query a collection for the most relevant chunks to the given text.
 
         Args:
-            collection: Name of the collection to query.
             text: Text to search for in the collection.
+            collection: Name of the collection to query.
 
         Returns:
             List of relevant results, reranked and limited to retrieval K.
         """
         logger.info(f"[query|in] ({collection}, {text[:50]}...)")
-        vectors = Model.instance().create_embeddings([text])
-        coll = self._client.get_collection(name=collection)
-        results = coll.query(query_embeddings=vectors, n_results=self._retrieval_k)
+        vectors = await Model.instance().create_embeddings([text])
+        coll = await self._run_sync(self._client.get_collection, name=collection)
+        results = await self._run_sync(coll.query, query_embeddings=vectors, n_results=self._retrieval_k)
         chunks = [
             Result(page_content=result[0], metadata=result[1])
             for result in zip(results["documents"][0], results["metadatas"][0], strict=True)
         ]
-        reranked = self._ranker.rerank(text, chunks)
+        reranked = await self._ranker.rerank(text, chunks)
         return reranked[: self._retrieval_k]

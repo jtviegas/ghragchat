@@ -2,7 +2,13 @@
 
 import pytest
 
-from tgedr_ghragchat.utils import get_config_var
+from tgedr_ghragchat.utils import get_config_var, run_sync
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """Use asyncio for async utility tests."""
+    return "asyncio"
 
 
 def test_get_config_var_prefers_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -24,3 +30,10 @@ def test_get_config_var_returns_default_when_unconfigured(monkeypatch: pytest.Mo
     monkeypatch.delenv("APP_SETTING", raising=False)
 
     assert get_config_var("app_setting", "default") == "default"
+
+
+@pytest.mark.anyio
+async def test_run_sync_executes_callable_in_thread() -> None:
+    """Run a sync callable off the event loop and return its result."""
+    assert await run_sync(lambda a, b: a + b, 2, 3) == 5
+    assert await run_sync(str.upper, "abc") == "ABC"

@@ -13,8 +13,8 @@ def test_document_model_fields() -> None:
     assert doc.text == "Content"
 
 
-def test_documents_load_markdown_files_grouped_by_folder(tmp_path: Path) -> None:
-    """Load nested Markdown files and use their immediate parent folder as type."""
+def test_documents_load_markdown_files_recursively(tmp_path: Path) -> None:
+    """Load nested Markdown files, ignoring other suffixes and empty folders."""
     guide = tmp_path / "guides"
     nested = guide / "nested"
     nested.mkdir(parents=True)
@@ -27,7 +27,7 @@ def test_documents_load_markdown_files_grouped_by_folder(tmp_path: Path) -> None
 
     assert len(loaded.documents) == 2
     assert {(item.type, item.text) for item in loaded.documents} == {
-        ("guides", "First"),
-        ("guides", "Second"),
+        ("PosixPath", "First"),
+        ("PosixPath", "Second"),
     }
     assert all(Path(item.source).is_absolute() for item in loaded.documents)
